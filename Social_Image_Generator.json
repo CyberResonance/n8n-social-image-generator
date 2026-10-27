@@ -1,0 +1,272 @@
+{
+  "name": "Social Media Image Generator",
+  "nodes": [
+    {
+      "parameters": {},
+      "name": "Manual Test",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -900,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "social-image",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "name": "Webhook (POST /social-image)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -900,
+        100
+      ],
+      "webhookId": "social-image"
+    },
+    {
+      "parameters": {
+        "jsCode": "// One item per requested platform with the right aspect ratio.\nconst PRESETS = {\n  instagram_post: { ratio: '4:5', label: 'Instagram post' },\n  instagram_story: { ratio: '9:16', label: 'Instagram Story / Reel cover' },\n  linkedin: { ratio: '1:1', label: 'LinkedIn post' },\n  facebook: { ratio: '1:1', label: 'Facebook post' },\n  x_post: { ratio: '16:9', label: 'X post' },\n  youtube_thumbnail: { ratio: '16:9', label: 'YouTube thumbnail' },\n  youtube_short: { ratio: '9:16', label: 'YouTube Short cover' },\n};\nconst b = $input.first().json.body || $input.first().json || {};\nconst brief = String(b.prompt || 'A clean, modern illustration of a small business owner relaxing while automated workflows run on a laptop, soft blue and violet palette').slice(0, 1500);\nconst style = String(b.style || 'professional, modern, high contrast, plenty of empty space');\nconst wanted = (Array.isArray(b.platforms) && b.platforms.length ? b.platforms : ['instagram_post', 'linkedin', 'youtube_thumbnail']).filter(p => PRESETS[p]);\nconst slug = (b.name || brief).toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40).replace(/-+$/, '');\nif (!wanted.length) throw new Error('No valid platforms. Use: ' + Object.keys(PRESETS).join(', '));\nreturn wanted.map(p => ({ json: { platform: p, label: PRESETS[p].label, aspectRatio: PRESETS[p].ratio, fileBase: `${slug}-${p}`,\n  imagePrompt: `${brief}\\nStyle: ${style}.\\nFormat: ${PRESETS[p].label}, composition designed for ${PRESETS[p].ratio}.\\n` +\n    `Rules: no text or letters unless explicitly requested, no logos or trademarks, no real people or celebrities.` } }));"
+      },
+      "name": "Plan Images",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -660,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-image:generateContent",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googlePalmApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ contents: [{ parts: [{ text: $json.imagePrompt }] }], generationConfig: { responseModalities: ['TEXT', 'IMAGE'], imageConfig: { aspectRatio: $json.aspectRatio, imageSize: '1K' } } }) }}",
+        "options": {
+          "timeout": 120000,
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 1000
+            }
+          }
+        }
+      },
+      "name": "Gemini Image",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -440,
+        0
+      ],
+      "credentials": {
+        "googlePalmApi": {
+          "id": "",
+          "name": "Gemini API"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "jsCode": "// Turn each Gemini answer into a binary file; report blocked/empty answers instead of failing the whole batch.\nconst plans = $('Plan Images').all();\nreturn $input.all().map((it, i) => {\n  const p = plans[i].json;\n  const c = it.json.candidates?.[0];\n  const img = c?.content?.parts?.find(x => x.inlineData)?.inlineData;\n  if (!img?.data) return { json: { ...p, ok: false, reason: `No image (finishReason: ${c?.finishReason || 'none'}, block: ${it.json.promptFeedback?.blockReason || 'none'})` } };\n  const ext = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' }[img.mimeType] || 'png';\n  return { json: { ...p, ok: true, fileName: `${p.fileBase}.${ext}`, mimeType: img.mimeType },\n           binary: { data: { data: img.data, mimeType: img.mimeType, fileName: `${p.fileBase}.${ext}` } } };\n});"
+      },
+      "name": "Image To File",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "name": "Only Images",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "name": "={{ $json.fileName }}",
+        "driveId": {
+          "__rl": true,
+          "value": "My Drive",
+          "mode": "list",
+          "cachedResultName": "My Drive"
+        },
+        "folderId": {
+          "__rl": true,
+          "value": "YOUR_DRIVE_FOLDER_ID",
+          "mode": "id"
+        },
+        "options": {}
+      },
+      "name": "Upload to Google Drive",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        220,
+        0
+      ],
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "",
+          "name": "Google Drive"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// Collect results (Drive links when uploaded).\nconst made = $('Image To File').all().map(i => i.json);\nconst up = $input.all().map(i => i.json);\nlet k = 0;\nconst files = made.map(m => m.ok ? { platform: m.platform, aspectRatio: m.aspectRatio, fileName: m.fileName,\n  link: up[k] && (up[k].webViewLink || up[k].id) ? (up[k++].webViewLink || '') : '' } : { platform: m.platform, error: m.reason });\nreturn [{ json: { ok: files.every(f => !f.error), count: files.filter(f => !f.error).length, files } }];"
+      },
+      "name": "Summary",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": {}
+      },
+      "name": "Respond",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        660,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Manual Test": {
+      "main": [
+        [
+          {
+            "node": "Plan Images",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook (POST /social-image)": {
+      "main": [
+        [
+          {
+            "node": "Plan Images",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Plan Images": {
+      "main": [
+        [
+          {
+            "node": "Gemini Image",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini Image": {
+      "main": [
+        [
+          {
+            "node": "Image To File",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Image To File": {
+      "main": [
+        [
+          {
+            "node": "Only Images",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Only Images": {
+      "main": [
+        [
+          {
+            "node": "Upload to Google Drive",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upload to Google Drive": {
+      "main": [
+        [
+          {
+            "node": "Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Summary": {
+      "main": [
+        [
+          {
+            "node": "Respond",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
