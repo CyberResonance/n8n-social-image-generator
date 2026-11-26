@@ -48,17 +48,6 @@ Response:
 
 If the model blocks or skips an image, that entry gets an `error` with the finish reason instead of a link, and the other images still go through.
 
-## Development
-
-[`generate_workflow.py`](generate_workflow.py) builds the JSON. `python test_workflow.py` runs 6 tests:
-- structure checks;
-- a check that no secrets are in the JSON;
-- platform presets and the invalid-platform error;
-- image-to-file conversion;
-- blocked-image handling and the summary.
-
-The Code-node logic in these tests runs in Node.js.
-
 ## Costs and limits
 
 - Roughly $0.03–0.04 per 1K image (Gemini 3.1 Flash Image; check current pricing). Three platforms cost about $0.10.
