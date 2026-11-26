@@ -57,7 +57,7 @@ If the model blocks or skips an image, that entry gets an `error` with the finis
 
 ## Status
 
-Verified on 2026-10-27 on a self-hosted n8n. The full flow ran from the manual trigger to the response, with the Gemini and Drive outputs pinned so no paid image calls were made. The model name was checked against the live Gemini API (available). 6 local tests pass.
+Verified on 2026-10-27 on a self-hosted n8n. The full flow ran from the manual trigger to the response, with the Gemini and Drive outputs pinned so no paid image calls were made. The model name was checked against the live Gemini API (available).
 
 ## License
 
